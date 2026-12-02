@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Data (download with: python download_data.py - do not share the dataset)
+data/*.csv
+data/openml_cache/
+
+# Generated charts (recreate with: python run_all.py)
+outputs/*.png
+
+# Editor / Office temporary files
+.idea/
+~$*
