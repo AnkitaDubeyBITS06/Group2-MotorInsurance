@@ -132,15 +132,16 @@ Speed-up with more workers (6 rounds, 100,000-row sample):
 
 Memory per worker (P = 4):
 
-| Item | Size |
-|---|---|
-| Raw data (float32) | 22.0 MB |
-| Binned data (uint8) | 5.5 MB |
-| Gradients and Hessians | 1.2 MB |
-| Predictions, labels, node index | 1.3 MB |
-| Histogram for one node | 148 KB |
-| Histograms for the deepest level (32 nodes) | 4.8 MB |
-| Estimated peak | 17.7 MB |
+| Item | Size | Note |
+|---|---|---|
+| Raw data (float32) | 22.0 MB | Storage estimate used in Task 4 |
+| Raw data (float64, current code) | 44.0 MB | `features_and_target()` currently creates a float64 matrix |
+| Binned data (uint8) | 5.5 MB | 4× smaller than float32 input |
+| Gradients and Hessians (float64) | 2.4 MB | Hessian and gradient arrays in the implementation |
+| Predictions, labels, node index (float64/int64) | 3.6 MB | Current three-state storage estimate |
+| Histogram for one node | 148 KB | d × B × 2 × float64 |
+| Histograms for the deepest level (32 nodes) | 4.8 MB | Full global histogram pool |
+| Estimated implementation peak | 21.2 MB | Binned data + float64 state + a two-level histogram pool |
 
 Communication per tree (chart: `outputs/communication_vs_message_size.png`):
 
@@ -153,19 +154,26 @@ Communication per tree (chart: `outputs/communication_vs_message_size.png`):
 Switch-over size M* = 244 KB: one node's histogram (148 KB) is latency-bound; a whole deep level (4.8 MB) is bandwidth-bound.
 
 ### Task 5: Design comparison (`section5_design_comparison.py`)
-| Design | Memory per worker | Communication | Accuracy |
-|---|---|---|---|
-| 1. Exact greedy | 66 MB (raw + sorted copies) | Grows with rows (global sort) | Reference |
-| 2. Histogram, uniform bins | 5.5 MB + 9.7 MB histograms | 13.3 ms/tree | Gini 0.215 (B = 32, 20 rounds) |
-| 3. Histogram, weighted-quantile bins | 5.5 MB + 9.7 MB histograms | 13.3 ms/tree | Gini 0.229 (B = 32, 20 rounds) |
-| 4. Histogram + EFB (one-hot data) | Histograms 54.0 → 10.7 MB | 65.6 → 14.5 ms/tree | Same when bundled columns don't overlap |
-| 5. Histogram + ReduceScatter | Histograms 2.4 MB (÷ P) | 7.5 ms/tree | Same as 3 |
 
-EFB: 206 one-hot columns (184 sparse) → 19 conflict-free bundles → 41 columns (5× fewer).
-**Choice:** weighted-quantile bins + EFB + ReduceScatter.
+We evaluate five split-finding and histogram designs against memory, communication, synchronisation, accuracy and suitability for this dataset. The implementation is a simulated distributed GBDT: P workers use one Python process and exchange only modelled histograms; no real cluster or network is used.
+
+| Design | Memory per worker | Communication | Synchronisation | Accuracy | Suitable use case |
+|---|---|---|---|---|---|
+| 1. Exact greedy | Highest; raw float32/float64 values plus sorted feature copies and gradients | Grows with the number of rows; requires global sorting or exchanging candidate values | Barrier for every split/global sort | Exact threshold candidates, but can overfit a noisy sample | Small data or a single node |
+| 2. Histogram, uniform bins | 5.5 MB uint8 binned data; 148 KB histogram for one node with B = 256 | 13.3 ms/tree in the P = 4 alpha–beta estimate | AllReduce once per tree level | Gini 0.215 on the 100,000-row, 32-bin, 20-round test | Evenly distributed features; useful baseline |
+| 3. Histogram, weighted-quantile bins | Same low bin and histogram memory as Design 2 | 13.3 ms/tree in the P = 4 alpha–beta estimate | Bin-edge sketch once, then AllReduce once per level | Gini 0.229 on the same test: 0.014 higher than uniform bins | Skewed/heavy-tailed features |
+| 4. Histogram + EFB | Bundled sparse histograms reduce the one-hot feature dimension | Estimated 65.6 → 14.5 ms/tree for 206 → 41 one-hot columns | One operation per level, plus one bundling step | Lossless only when bundled features do not conflict; no bundled model is trained yet | Sparse, high-dimensional one-hot data |
+| 5. Histogram + ReduceScatter | Feature-partitioned histogram state; only owned feature partitions are retained per worker | 7.5 ms/tree in the P = 4 alpha–beta estimate, about half of ring AllReduce | One ReduceScatter operation per level plus leaf/partition coordination | Same histogram approximation as Design 3 | Larger worker counts or many features |
+
+For our base configuration (595,212 rows, 37 features, P = 4, B = 256), exact greedy considers 75,760 distinct thresholds, while histograms consider at most 9,435 bin boundaries. The weighted-quantile test used a 100,000-row sample, 32 bins and 20 rounds; 32 bins were used to make binning choices visible. The implementation currently uses constant Hessian weight `h = 0.25` while constructing the initial edges, so this is quantile-style binning rather than dynamically reweighted quantiles.
+
+EFB is relevant because Porto Seguro has many sparse categorical columns. In the 20,000-row one-hot sample, 206 columns are grouped into 41 columns (19 conflict-free bundles and five dense columns), about 5× fewer. This is a lossless representation only where mutually exclusive columns never share a bundle conflict. The repository currently estimates bundling and communication but does not yet train or measure the bundled GBDT model. ReduceScatter is likewise modelled with the alpha–beta formula and is not yet implemented by a real network operation.
+
+**Choice:** weighted-quantile bins + EFB + ReduceScatter. Weighted bins reduce discretisation error on skewed features, EFB removes redundant sparse one-hot columns, and feature-partitioned ReduceScatter lowers communication as P grows. Exact greedy is too costly for a distributed implementation, and uniform bins provide a less detailed baseline.
 
 ### Task 6: Bottleneck (`section6_bottleneck.py`, chart: `outputs/time_per_stage.png`)
-Share of time per stage (100,000-row sample, 3 rounds):
+
+The stage times below use the 100,000-row sample, 3 rounds and the simulated P-worker setup. Local work is measured on this machine and communication is calculated with the alpha–beta model; absolute times vary, while the relative stage pattern is the prediction being tested.
 
 | Workers (P) | Gradients | Building histograms | Communication | Split finding | Other |
 |---|---|---|---|---|---|
@@ -174,9 +182,26 @@ Share of time per stage (100,000-row sample, 3 rounds):
 | 4 | 0.3% | 63.4% | 21.3% | 11.5% | 3.5% |
 | 8 | 0.2% | 44.9% | 36.8% | 15.6% | 2.6% |
 
-- **Bottleneck:** building histograms at every worker count, but its share falls as workers are added while communication's share rises (8% → 37%).
-- **Sequential loop:** about 54 ms per round at P = 4 on 100,000 rows, so 500 rounds take about 27 s, and that can't be split further.
-- **Hypotheses H1–H3** for Assignment 3 are printed at the end of the script and listed in the report.
+- **Dominant bottleneck:** building histograms. Each worker scans its local rows and adds gradients and Hessians to every active node, feature and bin. With 256 bins and six tree levels, this remains more expensive than the single formula used for gradient computation; gradients use less than 1% of runtime.
+- **Communication trend:** local histogram work decreases as P increases, while AllReduce communication and waiting rise from 8% at P = 2 to 37% at P = 8. Communication may become dominant at larger P, but that crossover has not yet been measured and is therefore a prediction.
+- **Sequential floor:** boosting rounds depend on the previous round's predictions. At P = 4, the 100,000-row sample takes about 54 ms per round, so 500 rounds take about 27 s of sample workload. This time cannot be parallelised across rounds.
+
+#### Testable hypotheses for Assignment 3
+
+**H1 — Scaling efficiency.** Efficiency will stay at or above 75% through P = 4, but will fall below 60% by P = 8 or P = 16.
+- **Experiment:** run fixed-row, fixed-bin, fixed-depth rounds at P = 1, 2, 4, 8 and 16; record wall-clock time per round, speed-up and efficiency.
+- **Reason:** local histogram work shrinks with P, while AllReduce startup costs and barriers do not shrink proportionally.
+- **Falsify:** efficiency remains at or above 60% at P = 8 and P = 16. The existing P = 8 simulation measures approximately 54% efficiency, not below 50%.
+
+**H2 — Per-level ReduceScatter.** Batching histogram exchange once per level and using feature-partitioned ReduceScatter will reduce communication time per tree by at least 40% relative to one message per node.
+- **Experiment:** compare per-node Ring AllReduce, per-level Ring AllReduce and per-level ReduceScatter under the same P, d and B; measure communication time and verify identical trees.
+- **Reason:** per-node calls are latency-heavy, batching removes repeated startup costs, and ReduceScatter sends feature-owned partitions rather than the complete histogram.
+- **Falsify:** measured communication improvement is below 40% or the final model/splits differ unexpectedly.
+
+**H3 — EFB.** Lossless EFB on mutually exclusive one-hot categorical columns will reduce histogram construction time by at least 50% and validation Gini by less than 0.005.
+- **Experiment:** implement bundle offsets and train the same custom GBDT with and without EFB, using the same seed, bins, rounds and train/test split; compare histogram time and test Gini/AUC.
+- **Reason:** bundling removes duplicate sparse feature-bin work; in the sample, 206 one-hot columns become 41 columns, and mutually exclusive columns should preserve split information.
+- **Falsify:** histogram time falls by less than 50%, or absolute Gini change is at least 0.005. The current repository estimates EFB memory and communication but does not yet contain bundled training, so this hypothesis remains to be implemented.
 
 ## 6. How the code maps to the architecture diagram
 
