@@ -26,7 +26,7 @@ Works in any editor or terminal (VS Code, PyCharm, Jupyter, command line). Needs
 
    If `train.csv` is missing, the code creates **fake demo data** so it can still be tested. Numbers from demo data are not real results. Every script prints which data it used.
 
-## 2. Run the scripts (one per task in the assignment brief)
+## 2. Run the scripts
 
 Run them from the project folder, for example:
 ```
