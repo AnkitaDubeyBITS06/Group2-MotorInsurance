@@ -58,7 +58,127 @@ Charts are saved in the **`outputs`** folder. Each script runs in seconds to abo
 | `download_data.py` | Downloads train.csv into `data/` (Kaggle if you have a key, otherwise the public OpenML copy) |
 | `make_demo_data.py` | Fake Porto-Seguro-shaped data, only for testing the code |
 
-## 4. How the code maps to the architecture diagram
+## 4. Settings used (all in `config.py`)
+
+All values are set once in `config.py`, so every script uses the same numbers. The assignment brief asks us to state our assumptions; these are the values we chose.
+
+| Symbol | Meaning | Value | Setting in `config.py` |
+|---|---|---|---|
+| **P** | Number of workers | 4 | `NUM_WORKERS = 4` |
+| **B** | Histogram bins per feature (fits in 1 byte) | 256 | `NUM_BINS = 256` |
+| depth | Maximum tree depth (levels of splitting) | 6 | `MAX_DEPTH = 6` |
+| S | Bytes per histogram value (float64) | 8 | `BYTES_PER_STAT = 8` |
+| **α (alpha)** | Start-up cost per message (latency) | 50 µs | `ALPHA_SECONDS = 50e-6` |
+| **β (beta)** | Cost per byte sent (10 Gbit/s network = 1.25 GB/s) | 0.8 ns/byte | `BETA_SECONDS_PER_BYTE = 0.8e-9` |
+| η (eta) | Learning rate | 0.1 | `LEARNING_RATE = 0.1` |
+| λ (lambda) | L2 regularisation on leaf weights | 1.0 | `LAMBDA_L2 = 1.0` |
+| γ (gamma) | Minimum gain needed to split | 0.0 | `GAMMA = 0.0` |
+| — | Minimum Hessian in a child node | 1.0 | `MIN_CHILD_HESSIAN = 1.0` |
+| — | Boosting rounds in training demos | 30 | `NUM_ROUNDS = 30` |
+| — | Random seed | 42 | `RANDOM_SEED = 42` |
+| — | Hold-out test share | 20% | `TEST_FRACTION = 0.20` |
+
+**Taken from the data, not set by hand:** n = 595,212 rows and d = 37 features (read from `data/train.csv`).
+
+**Communication model:** time to send a message of M bytes = α + M × β.
+
+**Note:** `section3_parallelism_sync.py` and `section6_bottleneck.py` try P = 1, 2, 4 and 8 to show how speed changes with more workers. `section5_design_comparison.py` and `section6_bottleneck.py` use a 100,000-row sample to keep them quick.
+
+To try other values (for example P = 8 or a slower network), change them in `config.py` and run the scripts again.
+
+## 5. Results on the real data
+
+These are the results from running `python run_all.py` on the real dataset (595,212 rows, 37 features). Timing results (speed-up, efficiency, time per stage) change slightly from run to run, because they depend on what else the computer is doing; all other numbers are exactly repeatable.
+
+### Task 1: Dataset (`section1_dataset.py`)
+| Item | Result |
+|---|---|
+| Rows and features | 595,212 rows; 37 features (11 binary, 14 categorical, 12 numeric) |
+| Class balance | 21,694 claims (3.64%) vs 573,518 no-claims |
+| Missing values (coded −1) | In 13 columns; worst: `ps_car_03_cat` 69.1%, `ps_car_05_cat` 44.8%, `ps_reg_03` 18.1% |
+| Sparsity after one-hot | 184 categories → 207 columns; on average 87.4% of a row's values are zero |
+| Data size | 88.1 MB as float32 vs 22.0 MB after binning (1 byte per value) |
+
+Learning curve (chart: `outputs/learning_curve.png`). Test Gini keeps rising as more rows are used, so the full dataset is justified:
+
+| Share of training rows | 10% | 25% | 50% | 100% |
+|---|---|---|---|---|
+| Training rows | 47,617 | 119,042 | 238,085 | 476,171 |
+| Test Gini | 0.209 | 0.247 | 0.263 | 0.273 |
+
+### Task 2: One distributed boosting round (`section2_architecture.py`, 100,000-row sample, P = 4)
+- Root split chosen: `ps_car_13`, gain 10.28, the same on every worker.
+- AllReduce message per level grows with the number of nodes: 148 KB (level 0) → 296 KB → 592 KB → 1.2 MB → 2.4 MB → 3.6 MB (level 5).
+- 7 AllReduce calls per tree (one per level plus one small call for leaf values); modelled communication time 12.1 ms per round.
+
+### Task 3: Parallelism and synchronisation (`section3_parallelism_sync.py`)
+- **Decomposability test passed:** the sum of the 4 workers' histograms equals the one-machine histogram exactly, so G and H are distributive.
+- **Split gain is not decomposable:** correct gain from the combined histogram = 10.28; adding the workers' own gains gives 5.44 (wrong).
+- **Wait points for 500 rounds:** 3,000 AllReduce waits (6 per tree) + 500 end-of-round waits.
+
+Speed-up with more workers (6 rounds, 100,000-row sample):
+
+| Workers (P) | Speed-up | Efficiency | Part that doesn't speed up (Amdahl) |
+|---|---|---|---|
+| 1 | 1.00× | 100% | — |
+| 2 | 1.91× | 96% | 4.7% |
+| 4 | 3.39× | 85% | 6.0% |
+| 8 | 4.30× | 54% | 12.3% |
+
+### Task 4: Split finding, memory and communication (`section4_split_memory_comm.py`)
+- **Split candidates:** exact greedy 75,760 vs histograms at most 9,435.
+- **Bins on `ps_car_13` (32 bins):** uniform bins put 17.5% of the Hessian weight in one bin; weighted-quantile bins keep each bin at about 3.1%.
+- **Merged sketches:** bin edges from 4 workers' summaries are within 0.12% of the one-machine edges.
+
+Memory per worker (P = 4):
+
+| Item | Size |
+|---|---|
+| Raw data (float32) | 22.0 MB |
+| Binned data (uint8) | 5.5 MB |
+| Gradients and Hessians | 1.2 MB |
+| Predictions, labels, node index | 1.3 MB |
+| Histogram for one node | 148 KB |
+| Histograms for the deepest level (32 nodes) | 4.8 MB |
+| Estimated peak | 17.7 MB |
+
+Communication per tree (chart: `outputs/communication_vs_message_size.png`):
+
+| Method | One node | Per tree, one call per node | Per tree, one call per level |
+|---|---|---|---|
+| Gather at the driver | 514 µs | 32.4 ms | 23.8 ms |
+| Ring AllReduce | 482 µs | 30.4 ms | 13.3 ms |
+| ReduceScatter | 391 µs | 24.6 ms | 7.5 ms |
+
+Switch-over size M* = 244 KB: one node's histogram (148 KB) is latency-bound; a whole deep level (4.8 MB) is bandwidth-bound.
+
+### Task 5: Design comparison (`section5_design_comparison.py`)
+| Design | Memory per worker | Communication | Accuracy |
+|---|---|---|---|
+| 1. Exact greedy | 66 MB (raw + sorted copies) | Grows with rows (global sort) | Reference |
+| 2. Histogram, uniform bins | 5.5 MB + 9.7 MB histograms | 13.3 ms/tree | Gini 0.215 (B = 32, 20 rounds) |
+| 3. Histogram, weighted-quantile bins | 5.5 MB + 9.7 MB histograms | 13.3 ms/tree | Gini 0.229 (B = 32, 20 rounds) |
+| 4. Histogram + EFB (one-hot data) | Histograms 54.0 → 10.7 MB | 65.6 → 14.5 ms/tree | Same when bundled columns don't overlap |
+| 5. Histogram + ReduceScatter | Histograms 2.4 MB (÷ P) | 7.5 ms/tree | Same as 3 |
+
+EFB: 206 one-hot columns (184 sparse) → 19 conflict-free bundles → 41 columns (5× fewer).
+**Choice:** weighted-quantile bins + EFB + ReduceScatter.
+
+### Task 6: Bottleneck (`section6_bottleneck.py`, chart: `outputs/time_per_stage.png`)
+Share of time per stage (100,000-row sample, 3 rounds):
+
+| Workers (P) | Gradients | Building histograms | Communication | Split finding | Other |
+|---|---|---|---|---|---|
+| 1 | 0.3% | 90.5% | 0% | 3.5% | 5.7% |
+| 2 | 0.3% | 80.2% | 8.0% | 7.0% | 4.6% |
+| 4 | 0.3% | 63.4% | 21.3% | 11.5% | 3.5% |
+| 8 | 0.2% | 44.9% | 36.8% | 15.6% | 2.6% |
+
+- **Bottleneck:** building histograms at every worker count, but its share falls as workers are added while communication's share rises (8% → 37%).
+- **Sequential loop:** about 54 ms per round at P = 4 on 100,000 rows, so 500 rounds take about 27 s, and that can't be split further.
+- **Hypotheses H1–H3** for Assignment 3 are printed at the end of the script and listed in the report.
+
+## 6. How the code maps to the architecture diagram
 
 ```
 Driver: bin edges (Stage 0) ──► Workers 1..P
@@ -72,7 +192,7 @@ Driver: bin edges (Stage 0) ──► Workers 1..P
                  (7) update predictions F  ◄── END-OF-ROUND barrier
 ```
 
-## 5. Ideas for Assignments 2 and 3
+## 7. Ideas for Assignments 2 and 3
 
 - Run real parallel workers with Python `multiprocessing` (or Ray/Dask) and measure real communication instead of the α–β model.
 - Add EFB (bundle the one-hot columns) and ReduceScatter, then test hypotheses H1–H3 from the report.
