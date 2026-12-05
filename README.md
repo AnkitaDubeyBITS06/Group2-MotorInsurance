@@ -58,7 +58,35 @@ Charts are saved in the **`outputs`** folder. Each script runs in seconds to abo
 | `download_data.py` | Downloads train.csv into `data/` (Kaggle if you have a key, otherwise the public OpenML copy) |
 | `make_demo_data.py` | Fake Porto-Seguro-shaped data, only for testing the code |
 
-## 4. How the code maps to the architecture diagram
+## 4. Settings used (all in `config.py`)
+
+All values are set once in `config.py`, so every script uses the same numbers. The assignment brief asks us to state our assumptions; these are the values we chose.
+
+| Symbol | Meaning | Value | Setting in `config.py` |
+|---|---|---|---|
+| **P** | Number of workers | 4 | `NUM_WORKERS = 4` |
+| **B** | Histogram bins per feature (fits in 1 byte) | 256 | `NUM_BINS = 256` |
+| depth | Maximum tree depth (levels of splitting) | 6 | `MAX_DEPTH = 6` |
+| S | Bytes per histogram value (float64) | 8 | `BYTES_PER_STAT = 8` |
+| **α (alpha)** | Start-up cost per message (latency) | 50 µs | `ALPHA_SECONDS = 50e-6` |
+| **β (beta)** | Cost per byte sent (10 Gbit/s network = 1.25 GB/s) | 0.8 ns/byte | `BETA_SECONDS_PER_BYTE = 0.8e-9` |
+| η (eta) | Learning rate | 0.1 | `LEARNING_RATE = 0.1` |
+| λ (lambda) | L2 regularisation on leaf weights | 1.0 | `LAMBDA_L2 = 1.0` |
+| γ (gamma) | Minimum gain needed to split | 0.0 | `GAMMA = 0.0` |
+| — | Minimum Hessian in a child node | 1.0 | `MIN_CHILD_HESSIAN = 1.0` |
+| — | Boosting rounds in training demos | 30 | `NUM_ROUNDS = 30` |
+| — | Random seed | 42 | `RANDOM_SEED = 42` |
+| — | Hold-out test share | 20% | `TEST_FRACTION = 0.20` |
+
+**Taken from the data, not set by hand:** n = 595,212 rows and d = 37 features (read from `data/train.csv`).
+
+**Communication model:** time to send a message of M bytes = α + M × β.
+
+**Note:** `section3_parallelism_sync.py` and `section6_bottleneck.py` try P = 1, 2, 4 and 8 to show how speed changes with more workers. `section5_design_comparison.py` and `section6_bottleneck.py` use a 100,000-row sample to keep them quick.
+
+To try other values (for example P = 8 or a slower network), change them in `config.py` and run the scripts again.
+
+## 5. How the code maps to the architecture diagram
 
 ```
 Driver: bin edges (Stage 0) ──► Workers 1..P
@@ -72,7 +100,7 @@ Driver: bin edges (Stage 0) ──► Workers 1..P
                  (7) update predictions F  ◄── END-OF-ROUND barrier
 ```
 
-## 5. Ideas for Assignments 2 and 3
+## 6. Ideas for Assignments 2 and 3
 
 - Run real parallel workers with Python `multiprocessing` (or Ray/Dask) and measure real communication instead of the α–β model.
 - Add EFB (bundle the one-hot columns) and ReduceScatter, then test hypotheses H1–H3 from the report.
