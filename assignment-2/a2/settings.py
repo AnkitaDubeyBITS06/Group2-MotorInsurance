@@ -7,8 +7,11 @@ so both assignments describe the same system.
 import os
 
 # paths (built from this file's location, so they work from any editor or notebook)
-PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))    # the assignment-2 folder
 DATA_PATH = os.path.join(PROJECT_DIR, "data", "train.csv")
+_SHARED = os.path.join(os.path.dirname(PROJECT_DIR), "data", "train.csv")    # repo's data folder (Assignment 1)
+if not os.path.exists(DATA_PATH) and os.path.exists(_SHARED):
+    DATA_PATH = _SHARED                                                       # reuse it, no second download
 OUTPUT_DIR = os.path.join(PROJECT_DIR, "outputs")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
