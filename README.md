@@ -206,7 +206,9 @@ Assignment 2 turns the Assignment 1 design into a **real distributed program**: 
 
 **Extra libraries:** `pip install -r requirements.txt` (now includes `psutil`, `lightgbm` and `jupyter`).
 
-**Run:** open `Group2_A2.ipynb` in any notebook tool (Jupyter, VS Code, PyCharm) from this project folder and run all cells, or from a terminal:
+**Run (easiest):** in PyCharm, right-click `run_a2.py` → **Run** (or `python run_a2.py` in any terminal). It installs any missing libraries, runs the whole notebook and saves the outputs inside it.
+
+**Or:** open `Group2_A2.ipynb` in any notebook tool (Jupyter, VS Code, PyCharm) from this project folder and run all cells, or from a terminal:
 ```
 jupyter nbconvert --to notebook --execute --inplace Group2_A2.ipynb
 ```
