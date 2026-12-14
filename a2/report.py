@@ -19,7 +19,7 @@ import subprocess
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-import config
+from a2 import settings as cfg
 
 STAGES = ["binning", "gradients", "histograms", "communication", "split_finding",
           "partition", "update"]
@@ -57,12 +57,12 @@ def summarise(name, model, y_test, score, rounds, n_train):
 def _git_commit():
     try:
         return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
-                              text=True, cwd=config.PROJECT_DIR, timeout=5).stdout.strip() or "n/a"
+                              text=True, cwd=cfg.PROJECT_DIR, timeout=5).stdout.strip() or "n/a"
     except Exception:
         return "n/a"
 
 
-def data_version(path=config.DATA_PATH):
+def data_version(path=cfg.DATA_PATH):
     """Short SHA-256 of the data file: changes if the data changes."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -77,9 +77,22 @@ def environment():
             "processor": platform.processor() or platform.machine()}
 
 
-def log_run(row, settings, path=os.path.join(config.OUTPUT_DIR, "a2_runs.jsonl"), data_hash=None):
+def log_run(row, settings, path=os.path.join(cfg.OUTPUT_DIR, "a2_runs.jsonl"), data_hash=None):
     rec = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "git_commit": _git_commit(),
-           "data_sha256": data_hash, "seed": config.RANDOM_SEED, "settings": settings,
+           "data_sha256": data_hash, "seed": cfg.RANDOM_SEED, "settings": settings,
            "environment": environment(), "results": row}
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, default=float) + "\n")
+
+
+def gini_by_round(model, X_test, y_test, every=5):
+    """Test Gini after every `every` rounds (adds the trees one at a time). Used for time-to-accuracy."""
+    from a2.tree import apply_bins
+    Xb = apply_bins(np.asarray(X_test, dtype=np.float32), model.edges)
+    score = np.full(len(X_test), model.base)
+    out = []
+    for r, t in enumerate(model.trees, start=1):
+        score += t.predict_binned(Xb)
+        if r % every == 0 or r == len(model.trees):
+            out.append((r, gini(y_test, score)))
+    return out

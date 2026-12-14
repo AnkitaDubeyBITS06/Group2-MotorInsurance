@@ -16,7 +16,7 @@ NOTEBOOK = os.path.join(HERE, "Group2_A2.ipynb")
 
 NEEDED = {  # import name -> pip name
     "numpy": "numpy", "pandas": "pandas", "matplotlib": "matplotlib", "sklearn": "scikit-learn",
-    "psutil": "psutil", "lightgbm": "lightgbm",
+    "lightgbm": "lightgbm",
     "nbformat": "nbformat", "nbclient": "nbclient", "ipykernel": "ipykernel",
 }
 
@@ -34,8 +34,6 @@ def run_notebook():
     import nbformat
     from nbclient import NotebookClient
 
-    if not os.path.exists(os.path.join(HERE, "data", "train.csv")):
-        sys.exit("data/train.csv not found - run download_data.py first.")
     nb = nbformat.read(NOTEBOOK, as_version=4)
     print(f"Running {os.path.basename(NOTEBOOK)} ({len(nb.cells)} cells). This takes a few minutes...")
     t0 = time.time()

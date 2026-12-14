@@ -204,7 +204,7 @@ Driver: bin edges (Stage 0) ──► Workers 1..P
 
 Assignment 2 turns the Assignment 1 design into a **real distributed program**: P separate worker processes, each holding only its own rows, talking through our own ring AllReduce. The notebook `Group2_A2.ipynb` is self-contained: it holds all of the code (each code cell saves itself to a `.py` file when run), downloads the data if needed, runs every experiment and contains all results and explanations. It implements the design chosen in the Assignment 1 report: weighted-quantile bins + ReduceScatter, with EFB for one-hot data.
 
-**Extra libraries:** `pip install -r requirements.txt` (now includes `psutil`, `lightgbm` and `jupyter`).
+**Extra libraries:** `pip install -r requirements.txt` (now includes `lightgbm` and `jupyter`). Assignment 2 does not use the Assignment 1 scripts; everything it needs is in the `a2` folder and the notebook.
 
 **Run (easiest):** in PyCharm, right-click `run_a2.py` → **Run** (or `python run_a2.py` in any terminal). It installs any missing libraries, runs the whole notebook and saves the outputs inside it.
 
@@ -216,10 +216,11 @@ It takes a few minutes. Every run is logged to `outputs/a2_runs.jsonl` (settings
 
 | File | Contents |
 |---|---|
-| `a2/tree.py` | Training engine used by both the baseline and every worker: binning, histograms, split finding, tree growth |
+| `a2/settings.py` | All Assignment 2 settings (same values as the Assignment 1 report) |
+| `a2/tree.py` | Training engine used by both the baseline and every worker: gradients, weighted quantile sketch, binning, histograms, split finding, tree growth |
 | `a2/comm.py` | Our collectives: ring AllReduce, ReduceScatter, parameter server, with byte/time counters |
 | `a2/trainer.py` | `SingleMachineGBDT` (baseline) and `DistributedGBDT` (starts the worker processes) |
-| `a2/data.py` | Data loading/split (same as Assignment 1), one-hot encoding, Exclusive Feature Bundling |
+| `a2/data.py` | Data download, loading/split (same as Assignment 1), one-hot encoding, Exclusive Feature Bundling |
 | `a2/report.py` | Measurement summary and run logging |
 
 The worker code is in `.py` files (not in the notebook) because new processes on Windows can only run functions from importable files.

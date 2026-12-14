@@ -28,9 +28,40 @@ import time
 import tracemalloc
 import numpy as np
 
-from gbdt_core import compute_gradients, weighted_quantile_summary, merge_summaries_to_bin_edges
+from a2.settings import NUM_BINS
 
-NBINS = 256                      # histogram width (bins 0..255 fit in uint8)
+NBINS = NUM_BINS                 # histogram width (bins 0..255 fit in uint8)
+
+
+# ------------------------------------------------------------------ gradients (step 1)
+def compute_gradients(y, F):
+    """Log-loss: p = sigmoid(F), g = p - y, h = p(1 - p). Each row needs only its own y and F."""
+    p = 1.0 / (1.0 + np.exp(-F))
+    return p - y, p * (1.0 - p)
+
+
+# ------------------------------------------------------------------ weighted quantile sketch
+def weighted_quantile_summary(values, weights, num_points):
+    """
+    One worker summarises one feature with at most num_points (value, weight) pairs:
+    sort the values, add up the Hessian weights, keep a point each time 1/num_points of
+    the total weight is collected. Rows with larger h get finer bins.
+    """
+    order = np.argsort(values, kind="stable")
+    v, cum = values[order], np.cumsum(weights[order])
+    idx = np.unique(np.clip(np.searchsorted(cum, np.linspace(0, cum[-1], num_points + 1)[1:]),
+                            0, len(v) - 1))
+    return v[idx], np.diff(np.concatenate(([0.0], cum[idx])))
+
+
+def merge_summaries_to_bin_edges(summaries, num_bins):
+    """Pool the workers' summaries and cut where the cumulative weight reaches 1/B, 2/B, ..."""
+    vals = np.concatenate([s[0] for s in summaries])
+    wts = np.concatenate([s[1] for s in summaries])
+    order = np.argsort(vals, kind="stable")
+    vals, cum = vals[order], np.cumsum(wts[order])
+    idx = np.clip(np.searchsorted(cum, np.linspace(0, cum[-1], num_bins + 1)[1:-1]), 0, len(vals) - 1)
+    return np.unique(vals[idx])
 
 
 # ------------------------------------------------------------------ binning (Stage 0)
@@ -245,7 +276,7 @@ def build_tree(Xb, g, h, comm, p, timers):
 
 
 # ------------------------------------------------------------------ the training loop
-def train_rounds(X_local, y_local, comm, p, edges=None, memory_probe=None):
+def train_rounds(X_local, y_local, comm, p, edges=None):
     """
     Runs the whole training on one worker (or the single machine).
     Returns (trees, edges, base_score, timers, extra).
@@ -275,7 +306,7 @@ def train_rounds(X_local, y_local, comm, p, edges=None, memory_probe=None):
     base = float(np.log(rate / (1 - rate)))
     F = np.full(len(y_local), base)
 
-    trees, peak_mem = [], 0
+    trees = []
     for _ in range(p["rounds"]):
         t0 = time.perf_counter()
         g, h = compute_gradients(y_local, F)                       # step 1
@@ -286,12 +317,10 @@ def train_rounds(X_local, y_local, comm, p, edges=None, memory_probe=None):
         tree.value *= p["eta"]
         timers["update"] += time.perf_counter() - t0
         trees.append(tree)
-        if memory_probe is not None:
-            peak_mem = max(peak_mem, memory_probe())
     peak_alloc = tracemalloc.get_traced_memory()[1]
     if started_here:
         tracemalloc.stop()
-    extra = {"train_seconds": time.perf_counter() - t_start, "peak_rss": peak_mem,
+    extra = {"train_seconds": time.perf_counter() - t_start,
              "peak_train_alloc": peak_alloc,
              "binned_bytes": Xb.nbytes, "raw_bytes": X_local.nbytes, "rows": len(y_local)}
     return trees, edges, base, timers, extra

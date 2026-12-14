@@ -22,17 +22,11 @@ import numpy as np
 from a2.comm import LocalComm, RingComm, StarComm, run_star_driver
 from a2.tree import train_rounds, predict_raw
 
-DEFAULTS = dict(rounds=100, eta=0.1, max_depth=6, lam=1.0, gamma=0.0, min_child_h=1.0,
-                mode="allreduce", subtraction=True, batching="level", compress=False)
+from a2 import settings
 
-
-def _rss_bytes():
-    """Memory currently used by this process (resident set size)."""
-    try:
-        import psutil
-        return psutil.Process(os.getpid()).memory_info().rss
-    except Exception:
-        return 0
+DEFAULTS = dict(rounds=settings.NUM_ROUNDS, eta=settings.LEARNING_RATE, max_depth=settings.MAX_DEPTH,
+                lam=settings.LAMBDA_L2, gamma=settings.GAMMA, min_child_h=settings.MIN_CHILD_HESSIAN,
+                mode="reduce_scatter", subtraction=True, batching="level", compress=False)
 
 
 # ----------------------------------------------------------------------------- Task 1
@@ -48,7 +42,7 @@ class SingleMachineGBDT:
         comm = LocalComm()
         self.trees, self.edges, self.base, timers, extra = train_rounds(
             np.asarray(X, dtype=np.float32), np.asarray(y, dtype=np.float64),
-            comm, self.p, edges=edges, memory_probe=_rss_bytes)
+            comm, self.p, edges=edges)
         self.wall_seconds = time.perf_counter() - t0
         self.workers = [{"rank": 0, "timers": timers, **extra, **comm.stats.as_dict()}]
         return self
@@ -69,8 +63,7 @@ def worker_main(rank, P, shard_dir, params, comm_kind, inboxes, driver_queue, re
         comm = StarComm(rank, P, inboxes, driver_queue)
     else:
         comm = RingComm(rank, P, inboxes)
-    trees, edges_out, base, timers, extra = train_rounds(X, y, comm, params, edges=edges,
-                                                         memory_probe=_rss_bytes)
+    trees, edges_out, base, timers, extra = train_rounds(X, y, comm, params, edges=edges)
     comm.close()
     out = {"rank": rank, "timers": timers, **extra, **comm.stats.as_dict()}
     if rank == 0:                         # every worker holds the same model; one copy is enough
@@ -86,7 +79,7 @@ class DistributedGBDT:
     mode: "allreduce" or "reduce_scatter" (reduce_scatter needs comm="ring")
     """
 
-    def __init__(self, n_workers=4, comm="ring", seed=42, **params):
+    def __init__(self, n_workers=settings.NUM_WORKERS, comm="ring", seed=settings.RANDOM_SEED, **params):
         self.P, self.comm_kind, self.seed = n_workers, comm, seed
         self.p = {**DEFAULTS, **params}
         if comm == "star" and self.p["mode"] != "allreduce":

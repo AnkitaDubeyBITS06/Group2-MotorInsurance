@@ -3,6 +3,5 @@ pandas>=2.0
 matplotlib>=3.7
 scikit-learn>=1.3
 kaggle>=1.6        # optional: lets download_data.py use Kaggle directly
-psutil>=5.9        # memory measurement (Assignment 2)
 lightgbm>=4.0      # library baseline (Assignment 2)
 jupyter            # to run Group2_A2.ipynb
