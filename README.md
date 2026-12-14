@@ -1,4 +1,4 @@
-# Motor_Insurance — Group 2, Assignment 1 (Distributed GBDT)
+# Motor_Insurance — Group 2, Assignments 1 and 2 (Distributed GBDT)
 
 This project is the code behind our Assignment 1 report: **"Distributed Gradient Boosted Decision Trees for Motor-Insurance Claim Prediction"** on the Porto Seguro dataset.
 
@@ -197,3 +197,27 @@ Driver: bin edges (Stage 0) ──► Workers 1..P
 - Run real parallel workers with Python `multiprocessing` (or Ray/Dask) and measure real communication instead of the α–β model.
 - Add EFB (bundle the one-hot columns) and ReduceScatter, then test hypotheses H1–H3 from the report.
 - Compare against LightGBM/XGBoost as the baseline (`pip install lightgbm`).
+
+---
+
+## 8. Assignment 2 – Algorithm Implementation (`Group2_A2.ipynb`)
+
+Assignment 2 turns the Assignment 1 design into a **real distributed program**: P separate worker processes, each holding only its own rows, talking through our own ring AllReduce. The notebook `Group2_A2.ipynb` runs everything and contains all results and explanations.
+
+**Extra libraries:** `pip install -r requirements.txt` (now includes `psutil`, `lightgbm` and `jupyter`).
+
+**Run:** open `Group2_A2.ipynb` in any notebook tool (Jupyter, VS Code, PyCharm) from this project folder and run all cells, or from a terminal:
+```
+jupyter nbconvert --to notebook --execute --inplace Group2_A2.ipynb
+```
+It takes a few minutes. Every run is logged to `outputs/a2_runs.jsonl` (settings, seed, Git commit, data hash, environment).
+
+| File | Contents |
+|---|---|
+| `a2/tree.py` | Training engine used by both the baseline and every worker: binning, histograms, split finding, tree growth |
+| `a2/comm.py` | Our collectives: ring AllReduce, ReduceScatter, parameter server, with byte/time counters |
+| `a2/trainer.py` | `SingleMachineGBDT` (baseline) and `DistributedGBDT` (starts the worker processes) |
+| `a2/data.py` | Data loading/split (same as Assignment 1), one-hot encoding, Exclusive Feature Bundling |
+| `a2/report.py` | Measurement summary and run logging |
+
+The worker code is in `.py` files (not in the notebook) because new processes on Windows can only run functions from importable files.
