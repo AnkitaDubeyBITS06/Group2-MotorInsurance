@@ -10,3 +10,6 @@ data/openml_cache/
 # Editor / Office temporary files
 .idea/
 ~$*
+
+# Assignment 2 (in assignment-2/): data under assignment-2/data is not shared either
+assignment-2/data/

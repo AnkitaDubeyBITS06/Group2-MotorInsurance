@@ -222,3 +222,9 @@ Driver: bin edges (Stage 0) ──► Workers 1..P
 - Run real parallel workers with Python `multiprocessing` (or Ray/Dask) and measure real communication instead of the α–β model.
 - Add EFB (bundle the one-hot columns) and ReduceScatter, then test hypotheses H1–H3 from the report.
 - Compare against LightGBM/XGBoost as the baseline (`pip install lightgbm`).
+
+---
+
+## Assignment 2
+
+All Assignment 2 work (code, notebook, outputs) is in the [`assignment-2`](assignment-2/) folder. See its README.
