@@ -202,7 +202,7 @@ Driver: bin edges (Stage 0) ──► Workers 1..P
 
 ## 8. Assignment 2 – Algorithm Implementation (`Group2_A2.ipynb`)
 
-Assignment 2 turns the Assignment 1 design into a **real distributed program**: P separate worker processes, each holding only its own rows, talking through our own ring AllReduce. The notebook `Group2_A2.ipynb` runs everything and contains all results and explanations.
+Assignment 2 turns the Assignment 1 design into a **real distributed program**: P separate worker processes, each holding only its own rows, talking through our own ring AllReduce. The notebook `Group2_A2.ipynb` is self-contained: it holds all of the code (each code cell saves itself to a `.py` file when run), downloads the data if needed, runs every experiment and contains all results and explanations. It implements the design chosen in the Assignment 1 report: weighted-quantile bins + ReduceScatter, with EFB for one-hot data.
 
 **Extra libraries:** `pip install -r requirements.txt` (now includes `psutil`, `lightgbm` and `jupyter`).
 
