@@ -21,8 +21,7 @@ Efficiency techniques (Task 3), all switchable for comparison:
                             parent - smaller (about half the computation and communication)
   * batch per level       - one message per tree level instead of one per node
   * reduce_scatter        - each worker receives only its own feature slice (~half the bytes)
-  * compress (optional)   - send histograms as 32-bit floats: half the bytes (Sessions 6-7,
-                            gradient compression by quantisation)
+  * compress (optional)   - send histograms as 32-bit floats: half the bytes
 """
 import time
 import tracemalloc
@@ -200,7 +199,7 @@ def build_tree(Xb, g, h, comm, p, timers):
         else:
             batches = [local[k:k + 1] for k in range(len(to_build))]
         glob_parts, offset = [], 0
-        if p.get("compress"):                      # quantise to 32-bit before sending (Sessions 6-7)
+        if p.get("compress"):                      # quantise to 32-bit before sending
             batches = [b.astype(np.float32) for b in batches]
         for part in batches:
             if p["mode"] == "reduce_scatter":

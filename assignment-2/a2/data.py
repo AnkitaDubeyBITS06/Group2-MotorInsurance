@@ -5,7 +5,7 @@ a2/data.py - the same data and preprocessing as Assignment 1, plus EFB.
 * missing values stay coded as -1; stratified 80/20 train/test split, seed 42
 * one-hot encoding of the 14 categorical columns (207 columns) and Exclusive Feature
   Bundling (EFB) to pack the mutually exclusive one-hot columns back together
-  (Assignment 1, Section 5; Session 3)
+  (Assignment 1, Section 5)
 """
 import gzip
 import os

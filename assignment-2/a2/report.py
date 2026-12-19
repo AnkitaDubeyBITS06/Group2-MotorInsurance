@@ -1,5 +1,5 @@
 """
-a2/report.py - measurement (Task 4) and run tracking (Session 8).
+a2/report.py - measurement (Task 4) and run tracking.
 
 summarise(model)  -> one row of numbers for a trained model:
     training time, time per stage (slowest worker, as everyone waits for it),
