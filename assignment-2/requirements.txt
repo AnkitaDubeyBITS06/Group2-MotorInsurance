@@ -1,6 +1,6 @@
-numpy>=1.24
-pandas>=2.0
-matplotlib>=3.7
-scikit-learn>=1.3
-lightgbm>=4.0      # library baseline only
-jupyter            # to run the notebook
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
+scikit-learn==1.9.1
+lightgbm==4.7.0      # library baseline only
+jupyter              # to run the notebook
